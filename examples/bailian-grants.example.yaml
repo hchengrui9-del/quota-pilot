@@ -1,0 +1,210 @@
+# quota-pilot 额度目录示例（脱敏，无任何 key）
+#
+# 结构说明：
+#   models[].grants[]  : 一份额度授予，unit 支持 tokens/images/chars/seconds/requests
+#   models[].used      : 可选的初始用量（迁移历史时用）
+#   models[].exhausted : 可选的"已耗尽"标记
+#   pricing            : 价格表，单位按 input_per_1k / output_per_1k（ CNY / 1K tokens ）
+#
+# 下面的日期结构照项目作者本人账号的真实形态做示例：
+# 主批次 2027-02-04 到期（86 个模型），后续批次 02-14 / 02-19 / 02-24 / 03-05 / 05-05；
+# sambert / paraformer 按月发放、不累积；个别模型（如 qwen-image-3.0-pro）已耗尽。
+
+version: 1
+
+providers:
+  bailian:
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    api_key_env: DASHSCOPE_API_KEY
+  deepseek:
+    base_url: https://api.deepseek.com/v1
+    api_key_env: DEEPSEEK_API_KEY
+
+models:
+  # ---- 主批次：2027-02-04 到期 ----
+  - provider: bailian
+    model: qwen-plus
+    tasks: [chat, code]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 新人免费额度·快照版（90 天）
+
+  - provider: bailian
+    model: qwen-max
+    tasks: [chat]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 新人免费额度·快照版
+
+  - provider: bailian
+    model: qwen3-coder-plus
+    tasks: [code]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 新人免费额度·快照版
+
+  - provider: bailian
+    model: qwen-vl-max
+    tasks: [vision]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 新人免费额度·快照版
+
+  - provider: bailian
+    model: text-embedding-v4
+    tasks: [embedding]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 新人免费额度·快照版
+
+  # ---- 试点批次：14 天内到期，先用 ----
+  - provider: bailian
+    model: qwen-turbo
+    tasks: [chat, code]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-14
+        note: 第二批（滚动版）
+      - amount: 500000
+        unit: tokens
+        granted_at: 2026-11-20
+        expires_at: 2026-12-19
+        note: 试用批次·30 天
+
+  - provider: bailian
+    model: qwen3-max
+    tasks: [chat]
+    grants:
+      - amount: 300000
+        unit: tokens
+        granted_at: 2026-11-19
+        expires_at: 2026-12-19
+        note: 新模型试用·30 天
+
+  - provider: bailian
+    model: qwen-vl-ocr
+    tasks: [vision]
+    grants:
+      - amount: 200000
+        unit: tokens
+        granted_at: 2026-11-15
+        expires_at: 2026-12-15
+        note: OCR 试用额度
+
+  # ---- 后续批次 ----
+  - provider: bailian
+    model: qwen3-235b-a22b
+    tasks: [chat]
+    grants:
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-19
+        note: 第三批
+      - amount: 1000000
+        unit: tokens
+        granted_at: 2025-11-06
+        expires_at: 2027-02-24
+        note: 第四批
+
+  # ---- 按月发放、不累积（月初重置，月末过期）----
+  - provider: bailian
+    model: sambert-zhichu-v1
+    tasks: [tts]
+    grants:
+      - amount: 10000
+        unit: chars
+        granted_at: 2026-12-01
+        expires_at: 2026-12-31
+        note: 语音合成每月 1 万字，不累积
+
+  - provider: bailian
+    model: paraformer-realtime-v2
+    tasks: []
+    grants:
+      - amount: 36000
+        unit: seconds
+        granted_at: 2026-12-01
+        expires_at: 2026-12-31
+        note: 语音识别每月 10 小时，不累积（v0.1 无对应任务类别）
+
+  # ---- 图像 ----
+  - provider: bailian
+    model: wanx2.1-t2i-turbo
+    tasks: [image]
+    grants:
+      - amount: 500
+        unit: images
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 新人免费额度·图像
+
+  - provider: bailian
+    model: qwen-image-3.0-pro
+    tasks: [image]
+    exhausted: true
+    grants:
+      - amount: 100
+        unit: images
+        granted_at: 2025-11-06
+        expires_at: 2027-02-04
+        note: 已用尽（示例）
+
+pricing:
+  # 价格仅作示例，实际以供应商官网为准；单位 CNY / 1K tokens
+  bailian:
+    qwen-plus:
+      input_per_1k: 0.0008
+      output_per_1k: 0.002
+      tasks: [chat, code]
+    qwen-turbo:
+      input_per_1k: 0.0003
+      output_per_1k: 0.0006
+      tasks: [chat, code]
+    qwen-max:
+      input_per_1k: 0.0024
+      output_per_1k: 0.0096
+      tasks: [chat]
+    qwen3-coder-plus:
+      input_per_1k: 0.004
+      output_per_1k: 0.016
+      tasks: [code]
+    qwen-vl-max:
+      input_per_1k: 0.003
+      output_per_1k: 0.009
+      tasks: [vision]
+    text-embedding-v4:
+      input_per_1k: 0.0005
+      output_per_1k: 0.0
+      tasks: [embedding]
+    sambert-zhichu-v1:
+      input_per_1k: 0.0
+      output_per_1k: 0.0
+      tasks: [tts]
+      note: 按字符计费，约 2 元/万字符
+  deepseek:
+    deepseek-chat:
+      input_per_1k: 0.002
+      output_per_1k: 0.008
+      tasks: [chat, code]
+    deepseek-reasoner:
+      input_per_1k: 0.004
+      output_per_1k: 0.016
+      tasks: [chat]

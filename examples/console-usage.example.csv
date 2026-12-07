@@ -1,0 +1,9 @@
+# 从百炼控制台「额度详情」抄下来，一行一个模型：model,used[,unit]
+# unit 省略按 tokens；图像 images、语音合成 chars、语音识别 seconds
+model,used,unit
+qwen-plus,742130,tokens
+qwen-turbo,918400,tokens
+qwen-max,64800,tokens
+qwen-vl-max,1360,images
+qwen-tts,205500,chars
+paraformer-v2,4180,seconds
