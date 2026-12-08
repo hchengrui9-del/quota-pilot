@@ -5,7 +5,7 @@
 ![PyPI](https://img.shields.io/badge/pypi-quota--pilot-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-64%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-85%20passed-brightgreen?style=flat-square)
 
 mcp-name: io.github.hchengrui9-del/quota-pilot
 
@@ -39,11 +39,20 @@ quota-pilot 把这件事收敛成三样东西：**一个本地 SQLite 台账 + �
 - **只绑 127.0.0.1**：代理默认只监听本机，key 只从环境变量读，日志里 `Authorization` 永远脱敏，绝不落盘。
 - **MCP Server**：`quota-pilot mcp` 走 stdio，Claude Desktop / Cursor 里直接问「我哪个模型快过期了」。
 
+## 演示
+
+`status` 一眼看清每个模型还剩多少、哪天过期；`recommend` 直接告诉你今天该先烧哪个：
+
+![quota-pilot status / recommend 演示](docs/demo.png)
+
+（图为 `examples/bailian-grants.example.yaml` 示例数据的真实运行输出。）
+
 ## 三步快速开始
 
 ```bash
-# 1. 安装（或直接 pipx / pip 装本仓库）
-pip install --break-system-packages -e .
+# 1. 安装
+pip install quota-pilot-cli
+# 从源码装：pip install --break-system-packages -e .
 # 也可以不装，直接 python3 -m quota_pilot ...（仓库根目录，PYTHONPATH=src）
 
 # 2. 按控制台看到的额度写一份 grants.yaml（照抄 examples/bailian-grants.example.yaml 改数字）
@@ -206,7 +215,7 @@ Claude Desktop / Cursor 配置示例：
 ```bash
 git clone <repo> && cd quota-pilot
 python3 -m pip install --break-system-packages httpx typer pyyaml mcp pytest
-python3 -m pytest -q        # 64 passed
+python3 -m pytest -q        # 85 passed
 ```
 
 测试全部用本地 mock 上游（`tests/conftest.py` 里的 `MockUpstream`），不打真网络，夹具里只有假 key。
