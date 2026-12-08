@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "quota-pilot"
+name = "quota-pilot-cli"
 version = "0.2.0"
 description = "国产 LLM 免费额度管家：百炼/DeepSeek 额度的本地台账 + OpenAI 兼容用量代理 + MCP server"
 readme = "README.md"
