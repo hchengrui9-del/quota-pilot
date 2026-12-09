@@ -12,7 +12,8 @@ import typer
 
 from . import __version__
 from .grants import GrantsFileError, import_grants
-from .ledger import Ledger, UNITS
+from . import radar
+from .ledger import Ledger, UNITS, utcnow
 from .probe import probe_models
 from .providers import get_adapter
 from .recommend import TASKS, recommend as recommend_model
@@ -90,6 +91,12 @@ def status(
     """按供应商/模型列出剩余额度、已用比例、到期日、状态。"""
     ledger = _ledger(db)
     rows = [s.to_dict() for s in ledger.status()]
+    links = ledger.card_links()
+    if links and not json_out:
+        for r in rows:
+            card_name = links.get((r["provider"], r["model"]))
+            if card_name:
+                r["model"] = r["model"] + "(雷达:" + str(card_name) + ")"
     if provider:
         rows = [r for r in rows if r["provider"] == provider]
     if json_out:
@@ -411,6 +418,141 @@ def mcp(
 
     logging.basicConfig(level=logging.WARNING)
     run_mcp(db_path=db, read_only=read_only)
+
+
+radar_app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=True,
+    help="免费额度雷达卡：人工录入免费额度、到期提醒、验证结果与领取关联。",
+)
+app.add_typer(radar_app, name="radar")
+
+
+def _card_line(card: dict) -> str:
+    """radar list 的一行摘要。"""
+    expires = str(card.get("expires_at") or "未知")
+    left = card.get("_days_left")
+    when = expires + "（还剩 " + str(left) + " 天）" if left is not None else expires
+    head = "#" + str(card.get("id")) + " " + str(card.get("name")) + "｜" + str(card.get("category"))
+    tail = "｜" + str(card.get("claim_status")) + "｜" + str(card.get("verify_result"))
+    return head + "｜到期 " + when + tail + "｜验证 " + str(card.get("verified_at") or "未知")
+
+
+@radar_app.command("add")
+def radar_add(
+    from_file: str = typer.Option(..., "--from-file", help="卡片 YAML 文件（单张或列表）"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="确认后真的入库（不加只打印全文）"),
+    db: Optional[str] = DB_OPTION,
+) -> None:
+    """建雷达卡：先打印 12 字段全文，加 --yes 才写库。"""
+    try:
+        cards = radar.load_cards_file(from_file)
+    except radar.RadarCardError as exc:
+        typer.echo("卡片校验失败：" + str(exc), err=True)
+        raise typer.Exit(code=2)
+    for index, card in enumerate(cards, start=1):
+        typer.echo("== 卡片 " + str(index) + "/" + str(len(cards)) + " ==")
+        typer.echo(radar.format_card(card))
+        typer.echo("")
+    if not yes:
+        typer.echo("已打印，确认后加 --yes 入库。")
+        return
+    ledger = _ledger(db)
+    ids = [ledger.add_card(card) for card in cards]
+    typer.echo("已入库 " + str(len(ids)) + " 张雷达卡，id：" + ", ".join(str(i) for i in ids))
+
+
+@radar_app.command("list")
+def radar_list(
+    json_out: bool = typer.Option(False, "--json", help="输出 JSON"),
+    db: Optional[str] = DB_OPTION,
+) -> None:
+    """按到期日分组列出雷达卡：即将到期 / 今日新上 / 已过期。"""
+    ledger = _ledger(db)
+    radar.refresh_expired(ledger)
+    cards = ledger.list_cards()
+    for card in cards:
+        card["_days_left"] = radar.days_left(card)
+    if json_out:
+        payload = []
+        for card in cards:
+            item = {k: v for k, v in card.items() if not k.startswith("_")}
+            item["days_left"] = card["_days_left"]
+            payload.append(item)
+        typer.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    groups = radar.group_cards(cards)
+    for title, items in groups.items():
+        typer.echo("== " + title + "：" + str(len(items)) + " 张 ==")
+        if not items:
+            typer.echo("  （无）")
+        for card in items:
+            typer.echo("  " + _card_line(card))
+        typer.echo("")
+    typer.echo(radar.summary_line(cards))
+
+
+@radar_app.command("verify")
+def radar_verify(
+    card_id: int = typer.Argument(..., help="卡片 id"),
+    result: str = typer.Option(..., "--result", help="真能领 / 已失效 / 待验证"),
+    db: Optional[str] = DB_OPTION,
+) -> None:
+    """记录一次验证结果，并推进最后验证时间。"""
+    if result not in radar.VERIFY_RESULTS:
+        typer.echo("--result 只能是：" + " / ".join(radar.VERIFY_RESULTS), err=True)
+        raise typer.Exit(code=2)
+    ledger = _ledger(db)
+    try:
+        card = ledger.update_verify(card_id, result)
+    except LookupError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1)
+    typer.echo(
+        "已记录：#" + str(card["id"]) + " " + str(card["name"]) + " → "
+        + str(card["verify_result"]) + "（" + str(card["verified_at"]) + "）"
+    )
+
+
+@radar_app.command("claim")
+def radar_claim(
+    card_id: int = typer.Argument(..., help="卡片 id"),
+    link_model: Optional[str] = typer.Option(None, "--link-model", help="关联台账模型，如 bailian/qwen-plus"),
+    db: Optional[str] = DB_OPTION,
+) -> None:
+    """标已领；--link-model 把卡和台账模型绑定，status 里回显雷达来源。"""
+    provider = model = None
+    if link_model:
+        if "/" not in link_model:
+            typer.echo("--link-model 要写成 provider/model", err=True)
+            raise typer.Exit(code=2)
+        provider, model = link_model.split("/", 1)
+    ledger = _ledger(db)
+    try:
+        card = ledger.mark_claimed(card_id, provider=provider, model=model)
+    except LookupError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1)
+    message = "已标记：#" + str(card["id"]) + " " + str(card["name"]) + " → " + str(card["claim_status"])
+    if card["link_model"]:
+        message += "，关联 " + str(card["link_model"])
+    typer.echo(message)
+
+
+@radar_app.command("export")
+def radar_export(
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="写入文件，默认打到 stdout"),
+    db: Optional[str] = DB_OPTION,
+) -> None:
+    """导出 YAML：字段齐全、按到期日排序，不含任何凭据。"""
+    ledger = _ledger(db)
+    cards = ledger.list_cards()
+    text = radar.export_yaml(cards)
+    if output:
+        Path(output).expanduser().write_text(text, encoding="utf-8")
+        typer.echo("已导出 " + str(len(cards)) + " 张卡到 " + output)
+        return
+    typer.echo(text, nl=False)
 
 
 if __name__ == "__main__":

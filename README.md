@@ -5,7 +5,7 @@
 ![PyPI](https://img.shields.io/badge/pypi-quota--pilot-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-85%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-103%20passed-brightgreen?style=flat-square)
 
 mcp-name: io.github.hchengrui9-del/quota-pilot
 
@@ -38,6 +38,7 @@ quota-pilot 把这件事收敛成三样东西：**一个本地 SQLite 台账 + �
 - **耗尽即标记**：上游返回 `AllocationQuota.FreeTierOnly` 或等价错误时，把模型标为 exhausted，并在响应头带上 `X-QuotaPilot-Exhausted: <model>`。
 - **只绑 127.0.0.1**：代理默认只监听本机，key 只从环境变量读，日志里 `Authorization` 永远脱敏，绝不落盘。
 - **MCP Server**：`quota-pilot mcp` 走 stdio，Claude Desktop / Cursor 里直接问「我哪个模型快过期了」。
+- **免费额度雷达卡**：`quota-pilot radar` 用 12 字段卡片记录「哪家在送额度、怎么领、有没有坑」，到期分组提醒、过期自动标记、验证结果留档；数据全靠人录，工具不抓取、不自动领取。
 
 ## 演示
 
@@ -110,8 +111,55 @@ pricing:                                  # 付费兜底价格（单位：元 / 
 | `quota-pilot proxy --port 8787` | 启动 OpenAI 兼容记账代理 |
 | `quota-pilot probe [--models qwen-plus,...] [--yes]` | 探活（默认关闭，加 `--yes` 才真发请求） |
 | `quota-pilot mcp [--read-only]` | 以 stdio 启动 MCP server |
+| `quota-pilot radar add --from-file card.yaml [--yes]` | 建雷达卡（先打印 12 字段全文，`--yes` 才入库） |
+| `quota-pilot radar list [--json]` | 雷达看板：即将到期（≤7 天）/ 今日新上 / 已过期 |
+| `quota-pilot radar verify <id> --result 真能领` | 记录验证结果并推进 `verified_at` |
+| `quota-pilot radar claim <id> [--link-model provider/model]` | 标已领，并关联台账模型（`status` 显示 `(雷达:卡名)`） |
+| `quota-pilot radar export [-o radar.yaml]` | 导出 YAML（字段齐全、按到期日排序、不含凭据） |
 
 每个子命令都支持 `--db /path/to/ledger.db` 覆盖默认台账位置。注意它是**子命令级**选项：`quota-pilot status --db X`，不是 `quota-pilot --db X status`。
+
+## 雷达：免费额度雷达卡
+
+免费额度散在几十个站上，靠脑子记永远漏。`radar` 把「哪家现在能白嫖、怎么领、有没有坑」记成本地卡片：12 个字段一项不少，缺的写 `待验证` / `未知`，不猜不编。
+
+**纪律**：`radar` 不联网抓取、不自动领取、不代签协议。卡片里的每个字都来自人工录入（或核实后录入）——工具只负责提醒和留档。
+
+| 字段 | 含义 |
+| --- | --- |
+| `name` | 名称（必填） |
+| `category` | 类别：`api_quota` / `云算力` / `会员体验` / `其他` |
+| `free_content` | 免费内容（多少 token / 几天 / 多少次） |
+| `claim_method` | 领取方式（注册 / 插件 / 脚本 / API 直领） |
+| `region` | 地区限制（中国大陆能不能用） |
+| `kyc` | 绑卡要求（绑卡 / 实名 / KYC / 无） |
+| `expires_at` | 到期时间 |
+| `claim_status` | 领取状态：`未领` / `已领` / `已过期` / `已失效` |
+| `verify_result` | 验证结果：`真能领` / `已失效` / `待验证` |
+| `verified_at` | 最后验证时间 |
+| `url` | 原帖或官网链接 |
+| `notes` | 备注（坑和注意事项） |
+
+```bash
+# 建卡：先打印 12 字段全文，确认无误再加 --yes 入库
+quota-pilot radar add --from-file examples/radar-card.example.yaml
+quota-pilot radar add --from-file examples/radar-card.example.yaml --yes
+
+# 看板：即将到期（≤7 天）/ 今日新上 / 已过期 三组，过期卡自动标 已过期（不删）
+quota-pilot radar list
+quota-pilot radar list --json
+
+# 验证：真能领 / 已失效 / 待验证，顺手推进 verified_at
+quota-pilot radar verify 1 --result 真能领
+
+# 领取：标已领，并关联到台账模型（status 里显示 (雷达:卡名)）
+quota-pilot radar claim 1 --link-model bailian/qwen-plus
+
+# 导出：字段齐全、按到期日排序，不含任何凭据
+quota-pilot radar export -o radar.yaml
+```
+
+MCP 侧新增只读工具 `radar_list`（即将到期优先），`--read-only` 下照常可用。
 
 ## 代理用法
 
@@ -215,7 +263,7 @@ Claude Desktop / Cursor 配置示例：
 ```bash
 git clone <repo> && cd quota-pilot
 python3 -m pip install --break-system-packages httpx typer pyyaml mcp pytest
-python3 -m pytest -q        # 85 passed
+python3 -m pytest -q        # 103 passed
 ```
 
 测试全部用本地 mock 上游（`tests/conftest.py` 里的 `MockUpstream`），不打真网络，夹具里只有假 key。

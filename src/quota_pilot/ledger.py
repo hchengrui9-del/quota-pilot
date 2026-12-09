@@ -57,6 +57,26 @@ CREATE TABLE IF NOT EXISTS pricing (
     PRIMARY KEY (provider, model)
 );
 CREATE INDEX IF NOT EXISTS idx_grants_model ON grants(provider, model);
+
+-- v0.3 免费额度雷达卡：12 字段，数据全部人工录入
+CREATE TABLE IF NOT EXISTS radar_card (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL,
+    category       TEXT NOT NULL DEFAULT '其他',
+    free_content   TEXT NOT NULL DEFAULT '未知',
+    claim_method   TEXT NOT NULL DEFAULT '未知',
+    region         TEXT NOT NULL DEFAULT '未知',
+    kyc            TEXT NOT NULL DEFAULT '未知',
+    expires_at     TEXT,
+    claim_status   TEXT NOT NULL DEFAULT '未领',
+    verify_result  TEXT NOT NULL DEFAULT '待验证',
+    verified_at    TEXT,
+    url            TEXT NOT NULL DEFAULT '未知',
+    notes          TEXT NOT NULL DEFAULT '未知',
+    link_model     TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_radar_expires ON radar_card(expires_at);
 CREATE INDEX IF NOT EXISTS idx_usage_model ON usage_events(provider, model);
 """
 
@@ -158,6 +178,52 @@ class ModelStatus:
             "last_grant_note": self.last_grant_note,
             "estimated_used": round(self.estimated_used, 4),
             "source": self.source,
+        }
+
+
+RADAR_CATEGORIES = ("api_quota", "云算力", "会员体验", "其他")
+RADAR_CLAIM_STATUSES = ("未领", "已领", "已过期", "已失效")
+RADAR_VERIFY_RESULTS = ("真能领", "已失效", "待验证")
+RADAR_UNKNOWN = "未知"
+
+
+@dataclass
+class RadarCard:
+    """一张免费额度雷达卡（12 字段）。"""
+
+    name: str
+    category: str = "其他"
+    free_content: str = "未知"
+    claim_method: str = "未知"
+    region: str = "未知"
+    kyc: str = "未知"
+    expires_at: str | None = None
+    claim_status: str = "未领"
+    verify_result: str = "待验证"
+    verified_at: str | None = None
+    url: str = "未知"
+    notes: str = "未知"
+    link_model: str | None = None
+    created_at: str | None = None
+    id: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "category": self.category,
+            "free_content": self.free_content,
+            "claim_method": self.claim_method,
+            "region": self.region,
+            "kyc": self.kyc,
+            "expires_at": self.expires_at,
+            "claim_status": self.claim_status,
+            "verify_result": self.verify_result,
+            "verified_at": self.verified_at,
+            "url": self.url,
+            "notes": self.notes,
+            "link_model": self.link_model,
+            "created_at": self.created_at,
         }
 
 
@@ -533,4 +599,115 @@ class Ledger:
             item = dict(row)
             item["tasks"] = [t for t in (row["tasks"] or "").split(",") if t]
             out.append(item)
+        return out
+
+    # ---- 免费额度雷达卡（v0.3）：数据全靠人工录入，不抓取、不自动领取 ----
+    def add_card(self, card: dict[str, Any]) -> int:
+        """建卡：name 必填，其余缺省补「待验证 / 未知」，枚举越界直接报错。"""
+        data = dict(card)
+        name = str(data.get("name") or "").strip()
+        if not name:
+            raise ValueError("缺少必填字段：name（名称）")
+        category = str(data.get("category") or "其他")
+        if category not in RADAR_CATEGORIES:
+            raise ValueError("category 只能是：" + "/".join(RADAR_CATEGORIES))
+        claim_status = str(data.get("claim_status") or "未领")
+        if claim_status not in RADAR_CLAIM_STATUSES:
+            raise ValueError("claim_status 只能是：" + "/".join(RADAR_CLAIM_STATUSES))
+        verify_result = str(data.get("verify_result") or "待验证")
+        if verify_result not in RADAR_VERIFY_RESULTS:
+            raise ValueError("verify_result 只能是：" + "/".join(RADAR_VERIFY_RESULTS))
+        created_at = str(data.get("created_at") or to_iso(utcnow()))
+        values = (
+            name,
+            category,
+            str(data.get("free_content") or RADAR_UNKNOWN),
+            str(data.get("claim_method") or RADAR_UNKNOWN),
+            str(data.get("region") or RADAR_UNKNOWN),
+            str(data.get("kyc") or RADAR_UNKNOWN),
+            str(data.get("expires_at") or "") or None,
+            claim_status,
+            verify_result,
+            str(data.get("verified_at") or "") or None,
+            str(data.get("url") or RADAR_UNKNOWN),
+            str(data.get("notes") or RADAR_UNKNOWN),
+            str(data.get("link_model") or "") or None,
+            created_at,
+        )
+        with self.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO radar_card (name, category, free_content, claim_method, region, kyc, "
+                "expires_at, claim_status, verify_result, verified_at, url, notes, link_model, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                values,
+            )
+            return int(cur.lastrowid)
+
+    def get_card(self, card_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM radar_card WHERE id = ?", (int(card_id),)).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_cards(self) -> list[dict[str, Any]]:
+        """按到期日升序；到期日为空的排最后。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM radar_card "
+                "ORDER BY (expires_at IS NULL OR expires_at = ''), expires_at ASC, id ASC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def update_verify(self, card_id: int, result: str, ts: Any = None) -> dict[str, Any]:
+        """更新验证结果与最后验证时间（默认现在）。"""
+        if result not in RADAR_VERIFY_RESULTS:
+            raise ValueError("verify_result 只能是：" + "/".join(RADAR_VERIFY_RESULTS))
+        stamp = to_iso(ts) if ts is not None else to_iso(utcnow())
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE radar_card SET verify_result = ?, verified_at = ? WHERE id = ?",
+                (result, stamp, int(card_id)),
+            )
+        if not cur.rowcount:
+            raise LookupError("没有 id=" + str(card_id) + " 的雷达卡")
+        return self.get_card(card_id) or {}
+
+    def mark_claimed(self, card_id: int, provider: str | None = None, model: str | None = None) -> dict[str, Any]:
+        """标已领；给了 provider/model 就记下关联模型，status 里回显雷达来源。"""
+        link = provider + "/" + model if provider and model else None
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE radar_card SET claim_status = '已领', link_model = COALESCE(?, link_model) "
+                "WHERE id = ?",
+                (link, int(card_id)),
+            )
+        if not cur.rowcount:
+            raise LookupError("没有 id=" + str(card_id) + " 的雷达卡")
+        return self.get_card(card_id) or {}
+
+    def refresh_status(self, as_of: Any = None) -> int:
+        """把已过期的卡写库标成「已过期」（不删卡），返回改动条数。"""
+        now = to_iso(as_of) if as_of is not None else to_iso(utcnow())
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE radar_card SET claim_status = '已过期' "
+                "WHERE claim_status <> '已过期' AND expires_at IS NOT NULL "
+                "AND expires_at <> '' AND expires_at < ?",
+                (now,),
+            )
+            return int(cur.rowcount or 0)
+
+    def card_links(self) -> dict[tuple[str, str], str]:
+        """(provider, model) -> 雷达卡名，用于 status 标注额度来源。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT name, link_model FROM radar_card "
+                "WHERE link_model IS NOT NULL AND link_model <> ''"
+            ).fetchall()
+        out: dict[tuple[str, str], str] = {}
+        for row in rows:
+            link = str(row["link_model"])
+            if "/" not in link:
+                continue
+            provider, model = link.split("/", 1)
+            out[(provider, model)] = str(row["name"])
         return out

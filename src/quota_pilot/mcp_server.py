@@ -8,6 +8,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .ledger import Ledger
+from .radar import days_left, radar_priority
 from .recommend import recommend
 
 INSTRUCTIONS = (
@@ -40,6 +41,18 @@ def build_server(db_path: str | None = None, read_only: bool = False) -> MCPServ
         except ValueError as exc:
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
         return json.dumps(rec.to_dict(), ensure_ascii=False)
+
+    @server.tool(description="列出免费额度雷达卡（即将到期优先；只读，数据来自人工录入）")
+    def radar_list(limit: int = 20) -> str:
+        rows = radar_priority(ledger.list_cards())
+        cap = int(limit or 0)
+        picked = rows[:cap] if cap > 0 else rows
+        items = []
+        for card in picked:
+            item = dict(card)
+            item["days_left"] = days_left(card)
+            items.append(item)
+        return json.dumps({"items": items, "count": len(items)}, ensure_ascii=False)
 
     if not read_only:
 

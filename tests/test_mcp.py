@@ -12,15 +12,22 @@ def _tools(server):
     return {t.name: t for t in server._tool_manager.list_tools()}
 
 
-def test_mcp_registers_four_tools(tmp_path: Path):
+def test_mcp_registers_five_tools(tmp_path: Path):
     server = build_server(str(tmp_path / "mcp.db"))
-    assert set(_tools(server)) == {"quota_status", "expiring_soon", "recommend_model", "record_usage"}
+    assert set(_tools(server)) == {
+        "quota_status",
+        "expiring_soon",
+        "recommend_model",
+        "record_usage",
+        "radar_list",
+    }
 
 
 def test_mcp_read_only_drops_record_usage(tmp_path: Path):
     server = build_server(str(tmp_path / "mcp.db"), read_only=True)
     assert "record_usage" not in _tools(server)
     assert "quota_status" in _tools(server)
+    assert "radar_list" in _tools(server)
 
 
 def test_mcp_record_usage_writes_ledger(tmp_path: Path):

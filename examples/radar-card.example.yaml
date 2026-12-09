@@ -1,0 +1,14 @@
+# 免费额度雷达卡示例（OpenRouter 免费层）
+# 示例，领取前自行核实：数字、地区、绑卡要求都可能变，工具本身不联网抓取、不自动领取。
+name: OpenRouter 免费模型（:free 后缀）
+category: api_quota
+free_content: 免费模型按请求计费为 0；具体每日/每分钟请求上限以官网 models 页标注为准（待验证）
+claim_method: 注册账号后在 API Keys 页面建 key，模型名带 :free 后缀即可调用
+region: 全球可用，中国大陆访问需要自备网络出口（待验证）
+kyc: 无（注册邮箱即可；是否需绑卡待验证）
+expires_at: 未知
+claim_status: 未领
+verify_result: 待验证
+verified_at: 未知
+url: https://openrouter.ai/models?max_price=0
+notes: 示例，领取前自行核实；免费层有速率限制，超限会 429；不要把 key 写进本文件。
