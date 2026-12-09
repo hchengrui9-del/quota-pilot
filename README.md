@@ -2,7 +2,7 @@
 
 > **Track, burn, and never waste your free LLM quota again.** A local ledger + OpenAI-compatible proxy for Alibaba Bailian (百炼) and DeepSeek free tiers.
 
-![PyPI](https://img.shields.io/badge/pypi-quota--pilot-blue?style=flat-square)
+![PyPI](https://img.shields.io/badge/pypi-quota--pilot--cli-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-103%20passed-brightgreen?style=flat-square)
