@@ -12,7 +12,7 @@ from typing import Any, Iterable
 
 import yaml
 
-from .ledger import utcnow
+from .ledger import canonical_radar_enum, radar_enum_error, utcnow
 
 FIELD_LABELS: list[tuple[str, str]] = [
     ("name", "名称"),
@@ -130,19 +130,54 @@ def is_expired(card: Any, as_of: Any = None) -> bool:
     return expires is not None and expires < to_utc(as_of)
 
 
+# 常见别名字段 → 规范字段：手写 YAML 时写错键名不再被静默吞掉。
+FIELD_ALIASES: dict[str, str] = {
+    "title": "name",
+    "region_limit": "region",
+    "card_required": "kyc",
+    "expiry": "expires_at",
+    "expire_at": "expires_at",
+    "link": "url",
+}
+
+
 def normalize(data: Any) -> dict[str, str]:
-    """校验并补全一张卡：12 字段齐全，缺的写「待验证 / 未知」，枚举越界直接报错。"""
+    """校验并补全一张卡：12 字段齐全，缺的写「待验证 / 未知」。
+
+    枚举接受英文别名（归一到规范值）；未知键名报错并列出合法键名；
+    所有问题一次性报全，不逐个字段挤牙膏。
+    """
     if not isinstance(data, dict):
         raise RadarCardError("卡片必须是键值对（YAML mapping）")
-    name = _text(data.get("name"), "")
+    errors: list[str] = []
+    remapped: dict[str, Any] = {}
+    unknown_keys: list[str] = []
+    for key, value in data.items():
+        canon_key = FIELD_ALIASES.get(str(key), str(key))
+        if canon_key in FIELD_KEYS:
+            remapped.setdefault(canon_key, value)
+        else:
+            unknown_keys.append(str(key))
+    if unknown_keys:
+        errors.append(
+            "未知字段：" + "/".join(sorted(unknown_keys))
+            + "；合法字段是：" + "/".join(FIELD_KEYS)
+            + "（别名也可：" + "/".join(sorted(FIELD_ALIASES)) + "）"
+        )
+    name = _text(remapped.get("name"), "")
     if not name:
-        raise RadarCardError("缺少必填字段：name（名称）")
+        errors.append("缺少必填字段：name（名称）")
     card: dict[str, str] = {"name": name}
     for key in FIELD_KEYS[1:]:
-        card[key] = _text(data.get(key), DEFAULTS[key])
-    for key, allowed in ENUM_FIELDS.items():
-        if card[key] not in allowed:
-            raise RadarCardError(f"字段 {key}（{LABELS[key]}）取值 {card[key]} 不合法，只能是：{'/'.join(allowed)}")
+        card[key] = _text(remapped.get(key), DEFAULTS[key])
+    for key in ENUM_FIELDS:
+        canon = canonical_radar_enum(key, card[key])
+        if canon is None:
+            errors.append(radar_enum_error(key, card[key]))
+        else:
+            card[key] = canon
+    if errors:
+        raise RadarCardError("卡片校验失败：" + "；".join(errors))
     return card
 
 

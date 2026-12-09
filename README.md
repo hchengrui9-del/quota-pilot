@@ -5,7 +5,7 @@
 ![PyPI](https://img.shields.io/badge/pypi-quota--pilot--cli-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-103%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-108%20passed-brightgreen?style=flat-square)
 
 mcp-name: io.github.hchengrui9-del/quota-pilot
 
@@ -263,7 +263,7 @@ Claude Desktop / Cursor 配置示例：
 ```bash
 git clone <repo> && cd quota-pilot
 python3 -m pip install --break-system-packages httpx typer pyyaml mcp pytest
-python3 -m pytest -q        # 103 passed
+python3 -m pytest -q        # 108 passed
 ```
 
 测试全部用本地 mock 上游（`tests/conftest.py` 里的 `MockUpstream`），不打真网络，夹具里只有假 key。

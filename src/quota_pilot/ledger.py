@@ -184,6 +184,48 @@ class ModelStatus:
 RADAR_CATEGORIES = ("api_quota", "云算力", "会员体验", "其他")
 RADAR_CLAIM_STATUSES = ("未领", "已领", "已过期", "已失效")
 RADAR_VERIFY_RESULTS = ("真能领", "已失效", "待验证")
+
+# 英文别名 → 规范值（大小写不敏感）：真用户手写 YAML 时英文写法同样接受。
+RADAR_ENUM_ALIASES: dict[str, dict[str, str]] = {
+    "category": {
+        "api": "api_quota", "api_quota": "api_quota", "quota": "api_quota",
+        "cloud": "云算力", "compute": "云算力", "gpu": "云算力",
+        "membership": "会员体验", "trial": "会员体验", "subscription": "会员体验",
+        "other": "其他", "misc": "其他",
+    },
+    "claim_status": {
+        "unclaimed": "未领", "pending": "未领",
+        "claimed": "已领", "done": "已领",
+        "expired": "已过期",
+        "invalid": "已失效", "dead": "已失效",
+    },
+    "verify_result": {
+        "ok": "真能领", "verified": "真能领", "works": "真能领", "available": "真能领",
+        "failed": "已失效", "invalid": "已失效", "dead": "已失效",
+        "pending": "待验证", "unverified": "待验证", "partial": "待验证", "unknown": "待验证",
+    },
+}
+
+RADAR_ENUMS: dict[str, tuple[str, ...]] = {
+    "category": RADAR_CATEGORIES,
+    "claim_status": RADAR_CLAIM_STATUSES,
+    "verify_result": RADAR_VERIFY_RESULTS,
+}
+
+
+def canonical_radar_enum(field: str, value: Any) -> str | None:
+    """把枚举写法归一到规范值：规范值原样返回，英文别名映射，认不出返回 None。"""
+    text = str(value or "").strip()
+    allowed = RADAR_ENUMS[field]
+    if text in allowed:
+        return text
+    return RADAR_ENUM_ALIASES[field].get(text.lower())
+
+
+def radar_enum_error(field: str, value: Any) -> str:
+    allowed = RADAR_ENUMS[field]
+    aliases = "/".join(sorted(RADAR_ENUM_ALIASES[field]))
+    return f"{field} 取值 {value} 不合法，只能是：{'/'.join(allowed)}（英文别名也可：{aliases}）"
 RADAR_UNKNOWN = "未知"
 
 
@@ -608,15 +650,20 @@ class Ledger:
         name = str(data.get("name") or "").strip()
         if not name:
             raise ValueError("缺少必填字段：name（名称）")
-        category = str(data.get("category") or "其他")
-        if category not in RADAR_CATEGORIES:
-            raise ValueError("category 只能是：" + "/".join(RADAR_CATEGORIES))
-        claim_status = str(data.get("claim_status") or "未领")
-        if claim_status not in RADAR_CLAIM_STATUSES:
-            raise ValueError("claim_status 只能是：" + "/".join(RADAR_CLAIM_STATUSES))
-        verify_result = str(data.get("verify_result") or "待验证")
-        if verify_result not in RADAR_VERIFY_RESULTS:
-            raise ValueError("verify_result 只能是：" + "/".join(RADAR_VERIFY_RESULTS))
+        errors: list[str] = []
+        enums: dict[str, str] = {}
+        for field, default in (("category", "其他"), ("claim_status", "未领"), ("verify_result", "待验证")):
+            raw = str(data.get(field) or default)
+            canon = canonical_radar_enum(field, raw)
+            if canon is None:
+                errors.append(radar_enum_error(field, raw))
+            else:
+                enums[field] = canon
+        if errors:
+            raise ValueError("雷达卡校验失败：" + "；".join(errors))
+        category = enums["category"]
+        claim_status = enums["claim_status"]
+        verify_result = enums["verify_result"]
         created_at = str(data.get("created_at") or to_iso(utcnow()))
         values = (
             name,
@@ -659,8 +706,10 @@ class Ledger:
 
     def update_verify(self, card_id: int, result: str, ts: Any = None) -> dict[str, Any]:
         """更新验证结果与最后验证时间（默认现在）。"""
-        if result not in RADAR_VERIFY_RESULTS:
-            raise ValueError("verify_result 只能是：" + "/".join(RADAR_VERIFY_RESULTS))
+        canon = canonical_radar_enum("verify_result", result)
+        if canon is None:
+            raise ValueError(radar_enum_error("verify_result", result))
+        result = canon
         stamp = to_iso(ts) if ts is not None else to_iso(utcnow())
         with self.connect() as conn:
             cur = conn.execute(

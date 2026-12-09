@@ -495,13 +495,15 @@ def radar_list(
 @radar_app.command("verify")
 def radar_verify(
     card_id: int = typer.Argument(..., help="卡片 id"),
-    result: str = typer.Option(..., "--result", help="真能领 / 已失效 / 待验证"),
+    result: str = typer.Option(..., "--result", help="真能领 / 已失效 / 待验证（英文别名 ok/failed/pending 也可）"),
     db: Optional[str] = DB_OPTION,
 ) -> None:
     """记录一次验证结果，并推进最后验证时间。"""
-    if result not in radar.VERIFY_RESULTS:
-        typer.echo("--result 只能是：" + " / ".join(radar.VERIFY_RESULTS), err=True)
+    canon = radar.canonical_radar_enum("verify_result", result)
+    if canon is None:
+        typer.echo("--result " + radar.radar_enum_error("verify_result", result), err=True)
         raise typer.Exit(code=2)
+    result = canon
     ledger = _ledger(db)
     try:
         card = ledger.update_verify(card_id, result)

@@ -6,6 +6,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -266,3 +267,55 @@ def test_radar_priority_keeps_expired_last():
         {"name": "近", "expires_at": "2099-01-01"},
     ]
     assert [c["name"] for c in radar.radar_priority(cards)] == ["近", "过期", "未知"]
+
+
+# ---- v0.3.1：狗粮修复（英文别名 / 一次性报错 / 未知键名） ----
+
+def test_normalize_accepts_english_enum_aliases():
+    card = radar.normalize({
+        "name": "x", "category": "Cloud", "claim_status": "unclaimed",
+        "verify_result": "partial",
+    })
+    assert card["category"] == "云算力"
+    assert card["claim_status"] == "未领"
+    assert card["verify_result"] == "待验证"
+
+
+def test_normalize_accepts_field_key_aliases():
+    card = radar.normalize({
+        "title": "x", "region_limit": "全球", "card_required": "不需要",
+        "link": "https://example.com",
+    })
+    assert card["name"] == "x"
+    assert card["region"] == "全球"
+    assert card["kyc"] == "不需要"
+    assert card["url"] == "https://example.com"
+
+
+def test_normalize_reports_all_errors_at_once():
+    with pytest.raises(radar.RadarCardError) as excinfo:
+        radar.normalize({
+            "name": "x", "category": "学生权益", "claim_status": "maybe",
+            "bogus_key": "1",
+        })
+    msg = str(excinfo.value)
+    assert "category" in msg and "claim_status" in msg and "bogus_key" in msg
+
+
+def test_ledger_add_card_canonicalizes_aliases(tmp_path):
+    ledger = Ledger(tmp_path / "l.db")
+    ledger.init_schema()
+    cid = ledger.add_card({"name": "x", "category": "gpu", "claim_status": "claimed",
+                           "verify_result": "ok"})
+    card = ledger.get_card(cid)
+    assert card["category"] == "云算力"
+    assert card["claim_status"] == "已领"
+    assert card["verify_result"] == "真能领"
+
+
+def test_update_verify_accepts_alias(tmp_path):
+    ledger = Ledger(tmp_path / "l.db")
+    ledger.init_schema()
+    cid = ledger.add_card({"name": "x"})
+    card = ledger.update_verify(cid, "works")
+    assert card["verify_result"] == "真能领"
