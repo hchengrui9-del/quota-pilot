@@ -6,8 +6,13 @@
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-114%20passed-brightgreen?style=flat-square)
+[![hchengrui9-del/quota-pilot MCP server](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot/badges/score.svg)](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot)
 
 mcp-name: io.github.hchengrui9-del/quota-pilot
+
+## 在 Glama 上试用
+
+quota-pilot 已收录于 [Glama MCP 目录](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot)：可以先浏览它的工具清单和质量评分，或用 [MCP Inspector](https://glama.ai/mcp/inspector) 在线试用，再决定是否安装。
 
 ## 痛点
 
