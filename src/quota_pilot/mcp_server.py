@@ -7,6 +7,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from . import __version__
 from .ledger import Ledger
 from .radar import days_left, radar_priority
 from .recommend import recommend
@@ -20,7 +21,7 @@ INSTRUCTIONS = (
 def build_server(db_path: str | None = None, read_only: bool = False) -> MCPServer:
     ledger = Ledger(db_path)
     ledger.init_schema()
-    server = MCPServer(name="quota-pilot", instructions=INSTRUCTIONS, version="0.1.0")
+    server = MCPServer(name="quota-pilot", instructions=INSTRUCTIONS, version=__version__)
 
     @server.tool(description="查看所有模型的剩余免费额度、已用比例、到期日与状态（active/exhausted/expired）")
     def quota_status(provider: str | None = None) -> str:
