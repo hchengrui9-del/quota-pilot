@@ -8,6 +8,7 @@
 ![Tests](https://img.shields.io/badge/tests-114%20passed-brightgreen?style=flat-square)
 [![hchengrui9-del/quota-pilot MCP server](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot/badges/score.svg)](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot)
 [![quota-pilot 额度管家 — listed on Serverdex](https://serverdex.io/brand/badge.svg)](https://serverdex.io/server/io-github-hchengrui9-del-quota-pilot?utm_source=badge)
+[![quota-pilot Credit Manager MCP server](https://mcprush.com/badge/quota-pilot-credit-manager-mcp/card.svg)](https://mcprush.com/to/quota-pilot-credit-manager-mcp?ref=badge)
 
 mcp-name: io.github.hchengrui9-del/quota-pilot
 
