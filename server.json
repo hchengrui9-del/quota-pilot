@@ -16,7 +16,7 @@
       "transport": {
         "type": "stdio"
       },
-      "version": "0.3.1"
+      "version": "0.3.2"
     }
   ],
   "repository": {
@@ -24,5 +24,5 @@
     "url": "https://github.com/hchengrui9-del/quota-pilot"
   },
   "title": "quota-pilot 额度管家",
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..net import new_client
 from .base import ProviderAdapter, Usage
 
 DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
@@ -41,8 +42,6 @@ class DeepSeekAdapter(ProviderAdapter):
         return None
 
     def fetch_balance(self, client: Any = None) -> dict[str, Any]:
-        import httpx
-
         key = self.api_key
         if not key:
             return {"provider": self.name, "supported": False, "reason": f"未设置 {self.api_key_env}"}

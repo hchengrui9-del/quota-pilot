@@ -260,6 +260,9 @@ def proxy(
     port: int = typer.Option(8787, "--port", help="监听端口（只绑 127.0.0.1）"),
     db: Optional[str] = DB_OPTION,
     default_provider: str = typer.Option("bailian", "--default-provider", help="无法从 model 前缀判断时走哪家"),
+    token: Optional[str] = typer.Option(
+        None, "--token", help="代理访问 token（不填则读 QUOTA_PILOT_PROXY_TOKEN，再不填每次启动随机生成并打印）"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """起本地 OpenAI 兼容用量代理，自动记账。"""
@@ -272,7 +275,7 @@ def proxy(
     if default_provider not in ("bailian", "deepseek"):
         typer.echo("--default-provider 只能是 bailian 或 deepseek", err=True)
         raise typer.Exit(code=2)
-    serve(ProxyConfig(port=port, db=db, default_provider=default_provider))
+    serve(ProxyConfig(port=port, db=db, default_provider=default_provider, token=token))
 
 
 @app.command()

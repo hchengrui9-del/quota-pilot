@@ -170,6 +170,7 @@ def proxy(mock_upstream, tmp_path):
         port=0,
         db=tmp_path / "proxy-ledger.db",
         upstream_overrides={"bailian": mock_upstream.base, "deepseek": mock_upstream.base},
+        token="test-proxy-token",
     )
     httpd = make_server(cfg)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)

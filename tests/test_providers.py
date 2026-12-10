@@ -87,6 +87,20 @@ def test_deepseek_fetch_balance_mock():
     assert seen["auth"] == "Bearer sk-test-abcdef"
 
 
+def test_deepseek_fetch_balance_without_injected_client(monkeypatch):
+    # 回归：fetch_balance() 不注入 client 时曾 NameError（new_client 未导入），
+    # 而注入 client 的测试绕过了这条路径。monkeypatch 模块级 new_client 走默认路径。
+    import quota_pilot.providers.deepseek as ds_mod
+
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"is_available": True, "balance_infos": []})
+    )
+    monkeypatch.setattr(ds_mod, "new_client", lambda **kw: httpx.Client(transport=transport))
+    out = DeepSeekAdapter(api_key="sk-test-abcdef").fetch_balance()
+    assert out["ok"] is True
+    assert out["is_available"] is True
+
+
 def test_deepseek_fetch_balance_without_key(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     out = DeepSeekAdapter().fetch_balance()

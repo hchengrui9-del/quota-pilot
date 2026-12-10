@@ -9,6 +9,8 @@ import httpx
 
 from quota_pilot.ledger import Ledger
 
+AUTH = {"Authorization": "Bearer test-proxy-token"}
+
 
 def _wav(seconds: float = 2.0, rate: int = 8000) -> bytes:
     buf = BytesIO()
@@ -29,6 +31,7 @@ def test_proxy_meters_tts_by_chars(proxy):
     resp = httpx.post(
         url + "/v1/audio/speech",
         json={"model": "qwen-tts", "input": "<speak>你好世界</speak>"},
+        headers=AUTH,
         timeout=15.0,
         trust_env=False,
     )
@@ -45,6 +48,7 @@ def test_proxy_meters_images_by_response_count(proxy):
     resp = httpx.post(
         url + "/v1/images/generations",
         json={"model": "wanx-v1", "prompt": "cat", "n": 4},
+        headers=AUTH,
         timeout=15.0,
         trust_env=False,
     )
@@ -64,6 +68,7 @@ def test_proxy_meters_asr_seconds_from_audio_body(proxy):
         url + "/v1/audio/transcriptions",
         files={"file": ("a.wav", audio, "audio/wav")},
         data={"model": "paraformer-v2"},
+        headers=AUTH,
         timeout=15.0,
         trust_env=False,
     )
@@ -81,6 +86,7 @@ def test_proxy_without_usage_and_without_rule_still_records_zero(proxy, mock_ups
     resp = httpx.post(
         url + "/v1/chat/completions",
         json={"model": "qwen-plus", "messages": [{"role": "user", "content": "hi"}]},
+        headers=AUTH,
         timeout=15.0,
         trust_env=False,
     )

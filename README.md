@@ -5,7 +5,7 @@
 ![PyPI](https://img.shields.io/badge/pypi-quota--pilot--cli-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-108%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-114%20passed-brightgreen?style=flat-square)
 
 mcp-name: io.github.hchengrui9-del/quota-pilot
 
@@ -169,12 +169,13 @@ export DEEPSEEK_API_KEY=sk-yyy          # 可选
 quota-pilot proxy --port 8787
 ```
 
-然后把 OpenAI SDK 的 base_url 指过来，其余代码一行不改：
+启动时会打印本次运行的 proxy token（`qp-…`；想要固定 token 可加 `--token` 或设 `QUOTA_PILOT_PROXY_TOKEN`）。
+然后把 OpenAI SDK 的 base_url 指过来，api_key 填这个 token，其余代码一行不改：
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="unused")
+client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="<启动时打印的 proxy token>")
 resp = client.chat.completions.create(
     model="qwen-plus",
     messages=[{"role": "user", "content": "你好"}],
@@ -185,7 +186,7 @@ print(resp.choices[0].message.content)
 - 路由规则：`deepseek-*` / `ds-*` 走 DeepSeek，其余（`qwen-*`、`sambert-*`、`wanx-*`…）走百炼；
   也可以用 `QUOTA_PILOT_ROUTE="prefix=provider,other=provider"` 覆盖。
 - 上游地址覆盖：`QUOTA_PILOT_UPSTREAM_BAILIAN` / `QUOTA_PILOT_UPSTREAM_DEEPSEEK`（测试或自建网关用）。
-- 客户端自己带的 `Authorization` 会被丢掉，代理只用环境变量里的 key 重签。
+- 请求必须带 proxy token（SDK 的 `api_key` 即 `Authorization: Bearer <token>`，或 `X-QuotaPilot-Token` 头）；token 只在本地校验、永不转发上游，上游 `Authorization` 只用环境变量里的 key 重签。
 - 流式（`stream: true`）也记账：解析 SSE 最后一条带 `usage` 的事件；没有就记 0，日志写 `usage_missing`。
 - 上游报 `AllocationQuota.FreeTierOnly` 一类错误时，模型被标记 exhausted，响应头带 `X-QuotaPilot-Exhausted: <model>`，
   `recommend` 之后不会再推它。
@@ -255,7 +256,7 @@ Claude Desktop / Cursor 配置示例：
 
 - 只管理**你自己的账号**的合法额度：不做多账号轮换、不刷额度、不绕过任何付费/风控。
 - API key 只从 `DASHSCOPE_API_KEY` / `DEEPSEEK_API_KEY` 读取，**不写入台账、不写入日志、不写入仓库**；日志里的 `Authorization` 一律脱敏为 `Bearer ***`。
-- 代理只绑 `127.0.0.1`（构造 `ProxyConfig` 时非回环地址直接报错），不对外暴露。
+- 代理只绑 `127.0.0.1`（构造 `ProxyConfig` 时非回环地址直接报错），不对外暴露；且有三层本地防护：`Host` 白名单（只认 `127.0.0.1`/`localhost`/`[::1]`，挡 DNS rebinding）、每运行随机 token（本机其他程序和网页拿不到 token 就花不了你的额度）、上游请求头白名单（cookie 和客户端自带的 key 类请求头不转发）。
 - `probe` 默认关闭，只有你显式调用并加 `--yes` 才会向真实上游发最小请求（`max_tokens=1`）。
 
 ## 开发
@@ -263,7 +264,7 @@ Claude Desktop / Cursor 配置示例：
 ```bash
 git clone <repo> && cd quota-pilot
 python3 -m pip install --break-system-packages httpx typer pyyaml mcp pytest
-python3 -m pytest -q        # 108 passed
+python3 -m pytest -q        # 114 passed
 ```
 
 测试全部用本地 mock 上游（`tests/conftest.py` 里的 `MockUpstream`），不打真网络，夹具里只有假 key。

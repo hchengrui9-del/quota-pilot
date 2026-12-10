@@ -1,11 +1,21 @@
-"""本地 OpenAI 兼容用量代理：只绑 127.0.0.1，key 只从环境变量读。"""
+"""本地 OpenAI 兼容用量代理：只绑 127.0.0.1，key 只从环境变量读。
+
+安全模型（awesome-china-mcp PR #33 review 后加固）：
+- Host 白名单：只接受 127.0.0.1 / localhost / [::1]，挡 DNS rebinding。
+- 每运行 token：请求必须带 token（Authorization: Bearer <token> 或
+  X-QuotaPilot-Token 头），本机其他程序和网页拿不到 token 就花不了额度。
+- 上游请求头白名单：只转发 content-type 等必要头，cookie、客户端自带的
+  key 类请求头一律不转发；上游 Authorization 只用环境变量里的 key 重签。
+"""
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
 import re
+import secrets
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +32,9 @@ LOG = logging.getLogger("quota_pilot.proxy")
 
 _BEARER_RE = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{6,}")
 _SK_RE = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
+_QP_TOKEN_RE = re.compile(r"qp-[A-Za-z0-9_\-]{8,}")
+_ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_UPSTREAM_HEADER_ALLOWLIST = {"content-type", "accept", "user-agent", "openai-beta", "x-request-id"}
 _MODEL_FIELD = re.compile(rb'name="model"[^\r\n]*\r\n(?:[^\r\n]*\r\n)*?\r\n([^\r\n]{1,200})')
 
 
@@ -42,7 +55,8 @@ def redact(text: str) -> str:
     if not text:
         return text
     text = _BEARER_RE.sub(r"\1***", text)
-    return _SK_RE.sub("sk-***", text)
+    text = _SK_RE.sub("sk-***", text)
+    return _QP_TOKEN_RE.sub("qp-***", text)
 
 
 @dataclass
@@ -53,11 +67,34 @@ class ProxyConfig:
     default_provider: str = "bailian"
     upstream_overrides: dict[str, str] = field(default_factory=dict)
     timeout: float | None = None
+    # 访问 token：显式传入 > 环境变量 QUOTA_PILOT_PROXY_TOKEN > 每运行随机生成。
+    token: str | None = None
+    token_generated: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         if self.host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("proxy 只能绑定 127.0.0.1（安全红线）")
         self.host = "127.0.0.1"
+        if not self.token:
+            self.token = os.environ.get("QUOTA_PILOT_PROXY_TOKEN") or None
+        if not self.token:
+            self.token = "qp-" + secrets.token_urlsafe(32)
+            self.token_generated = True
+
+
+def _host_allowed(host_header: str | None) -> bool:
+    """Host 白名单：只认回环主机名（端口任意），挡 DNS rebinding。"""
+    if not host_header:
+        return False
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        end = host.find("]")
+        if end == -1:
+            return False
+        name = host[1:end]
+    else:
+        name = host.split(":", 1)[0]
+    return name in _ALLOWED_HOSTS
 
 
 def _env_overrides() -> dict[str, str]:
@@ -108,9 +145,18 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(length) if length > 0 else b""
 
+    def _authorized(self) -> bool:
+        expected = self.config.token or ""
+        presented = self.headers.get("X-QuotaPilot-Token") or ""
+        if not presented:
+            auth = self.headers.get("Authorization") or ""
+            if auth.lower().startswith("bearer "):
+                presented = auth[7:].strip()
+        return bool(presented) and hmac.compare_digest(presented, expected)
+
     def _upstream_headers(self, adapter: Any) -> dict[str, str]:
-        skip = {"host", "content-length", "connection", "authorization", "accept-encoding", "transfer-encoding"}
-        headers = {k: v for k, v in self.headers.items() if k.lower() not in skip}
+        # 白名单转发：cookie、客户端 key 类请求头、代理 token 一律不进上游。
+        headers = {k: v for k, v in self.headers.items() if k.lower() in _UPSTREAM_HEADER_ALLOWLIST}
         headers["Accept-Encoding"] = "identity"
         key = adapter.api_key
         if key:
@@ -168,6 +214,14 @@ class _Handler(BaseHTTPRequestHandler):
         self._forward(b"")
 
     def _forward(self, body: bytes) -> None:
+        if not _host_allowed(self.headers.get("Host")):
+            LOG.warning("rejected request with foreign Host: %s", redact(self.headers.get("Host") or "-"))
+            self._fail(403, "host not allowed")
+            return
+        if not self._authorized():
+            LOG.warning("rejected request without valid proxy token")
+            self._fail(401, "missing or invalid proxy token; use the token printed at startup as the SDK api_key")
+            return
         payload: dict[str, Any] = {}
         if body:
             try:
@@ -369,6 +423,10 @@ def serve(config: ProxyConfig) -> None:
     httpd = make_server(config)
     host, port = httpd.server_address[:2]
     LOG.info("quota-pilot proxy listening on http://%s:%s (db=%s)", host, port, Ledger(config.db).path)
+    if config.token_generated:
+        LOG.info("proxy token（本次运行有效，把它填进 SDK 的 api_key）: %s", config.token)
+    else:
+        LOG.info("proxy token 已设置（来自 --token / QUOTA_PILOT_PROXY_TOKEN），请求需带 Authorization: Bearer <token>")
     LOG.info("keys 只从 DASHSCOPE_API_KEY / DEEPSEEK_API_KEY 读取，且永不落盘")
     try:
         httpd.serve_forever()
