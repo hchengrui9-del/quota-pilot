@@ -5,7 +5,7 @@
 ![PyPI](https://img.shields.io/badge/pypi-quota--pilot--cli-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-114%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-148%20passed-brightgreen?style=flat-square)
 [![hchengrui9-del/quota-pilot MCP server](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot/badges/score.svg)](https://glama.ai/mcp/servers/hchengrui9-del/quota-pilot)
 [![quota-pilot 额度管家 — listed on Serverdex](https://serverdex.io/brand/badge.svg)](https://serverdex.io/server/io-github-hchengrui9-del-quota-pilot?utm_source=badge)
 [![quota-pilot Credit Manager MCP server](https://mcprush.com/badge/quota-pilot-credit-manager-mcp/card.svg)](https://mcprush.com/to/quota-pilot-credit-manager-mcp?ref=badge)
@@ -75,33 +75,34 @@ quota-pilot recommend --task chat
 `grants.yaml` 的结构（字段名照抄即可，日期支持 `2027-02-04` 或完整 ISO 时间）：
 
 ```yaml
-providers:
-  bailian:
-    display_name: 阿里云百炼
-    models:
-      qwen-plus:
+models:
+  - provider: bailian
+    model: qwen-plus
+    unit: tokens
+    tasks: [chat]
+    grants:
+      - amount: 1000000
         unit: tokens
-        tasks: [chat]
-        grants:
-          - amount: 1000000
-            granted_at: 2026-12-04
-            expires_at: 2027-02-04
-            note: 新用户 100 万 token
-          - amount: 500000
-            expires_at: 2026-12-19       # 快照：这一批快到期
-        used: 0                           # 可选：已经用掉多少
-      qwen-image-3.0-pro:
-        unit: images
-        tasks: [image]
-        exhausted: true                   # 可选：控制台已显示耗尽
+        granted_at: 2026-12-04
+        expires_at: 2027-02-04
+        note: 新用户 100 万 token
+      - amount: 500000
+        unit: tokens
+        expires_at: 2026-12-19       # 快照：这一批快到期
+    used: 0                           # 可选：已经用掉多少
+  - provider: bailian
+    model: qwen-image-3.0-pro
+    unit: images
+    tasks: [image]
+    exhausted: true                   # 可选：控制台已显示耗尽
 
-pricing:                                  # 付费兜底价格（单位：元 / 1K tokens）
-  - provider: deepseek
-    model: deepseek-chat
-    tasks: [chat, code]
-    input_per_1k: 0.002
-    output_per_1k: 0.008
-    currency: CNY
+pricing:                              # 付费兜底价格（单位：元 / 1K tokens）
+  deepseek:
+    deepseek-chat:
+      tasks: [chat, code]
+      input_per_1k: 0.002
+      output_per_1k: 0.008
+      currency: CNY
 ```
 
 ## CLI
@@ -271,7 +272,7 @@ Claude Desktop / Cursor 配置示例：
 ```bash
 git clone <repo> && cd quota-pilot
 python3 -m pip install --break-system-packages httpx typer pyyaml mcp pytest
-python3 -m pytest -q        # 114 passed
+python3 -m pytest -q        # 148 passed
 ```
 
 测试全部用本地 mock 上游（`tests/conftest.py` 里的 `MockUpstream`），不打真网络，夹具里只有假 key。

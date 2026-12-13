@@ -76,7 +76,7 @@ class MockUpstream:
                     self.wfile.write(payload)
                     return
                 if "/audio/speech" in self.path:
-                    data = b"ID3" + b"\x00" * 20
+                    data = b"ID3" + b"\xff" * 20
                     self.send_response(200)
                     self.send_header("Content-Type", "audio/mpeg")
                     self.send_header("Content-Length", str(len(data)))

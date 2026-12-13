@@ -63,7 +63,7 @@ def main(
 def init(
     grants_file: Optional[Path] = typer.Argument(None, help="额度目录 YAML，例如 examples/bailian-grants.example.yaml"),
     db: Optional[str] = DB_OPTION,
-    replace: bool = typer.Option(False, "--replace", help="允许重复导入（不去重）"),
+    replace: bool = typer.Option(False, "--replace", help="清空台账后重建（额度/用量/状态/价格，雷达卡保留；校验失败不清空，写入失败自动回滚）"),
 ) -> None:
     """导入额度目录到本地台账。"""
     if grants_file is None:

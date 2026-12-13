@@ -254,7 +254,8 @@ class _Handler(BaseHTTPRequestHandler):
         method = self.command
         with new_client(timeout=self.config.timeout) as client:
             resp = client.request(method, url, content=body or None, headers=headers)
-        text = resp.text
+        data = resp.content
+        text = data.decode("utf-8", "replace")
         exhausted = adapter.is_exhausted_error(resp.status_code, text)
         if exhausted:
             self._mark_exhausted(provider, model, _error_code(text))
@@ -292,7 +293,6 @@ class _Handler(BaseHTTPRequestHandler):
                     )
             if model:
                 self._record(provider, model, amount, meta, unit=unit, estimated=estimated)
-        data = text.encode("utf-8")
         self.send_response(resp.status_code)
         for key, value in resp.headers.items():
             if key.lower() in ("content-length", "transfer-encoding", "connection", "content-encoding"):

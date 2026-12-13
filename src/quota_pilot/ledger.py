@@ -12,6 +12,7 @@ from typing import Any, Iterable
 
 UNITS = ("tokens", "images", "chars", "seconds", "requests")
 DEFAULT_DB = "~/.quota-pilot/ledger.db"
+_EPS = 1e-9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS grants (
@@ -161,6 +162,7 @@ class ModelStatus:
     last_grant_note: str | None = None
     estimated_used: float = 0.0
     source: str = "ledger"
+    active_allocated: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -168,6 +170,7 @@ class ModelStatus:
             "model": self.model,
             "unit": self.unit,
             "allocated": round(self.allocated, 4),
+            "active_allocated": round(self.active_allocated, 4),
             "used": round(self.used, 4),
             "remaining": round(self.remaining, 4),
             "used_ratio": round(self.used_ratio, 4),
@@ -327,7 +330,7 @@ class Ledger:
                     model,
                     float(amount),
                     unit,
-                    to_iso(granted_at) or utcnow().isoformat(timespec="seconds"),
+                    to_iso(granted_at),
                     to_iso(expires_at),
                     note,
                 ),
@@ -363,6 +366,60 @@ class Ledger:
                 ),
             )
             return int(cur.lastrowid)
+
+    def set_import_usage(self, provider: str, model: str, amount: float, unit: str = "tokens") -> None:
+        """初始用量 upsert：重复 init 替换旧的 import 记录，不追加翻倍。"""
+        with self.connect() as conn:
+            conn.execute(
+                "DELETE FROM usage_events WHERE provider=? AND model=? AND source='import'",
+                (provider, model),
+            )
+        if amount:
+            self.add_usage(
+                provider, model, float(amount), unit=unit, source="import",
+                meta={"note": "初始用量（来自 grants.yaml）"},
+            )
+
+    def clear_ledger(self) -> None:
+        """--replace 清空重来：删额度/用量/状态/价格，雷达卡保留。"""
+        self.init_schema()
+        with self.connect() as conn:
+            for table in ("grants", "usage_events", "model_state", "pricing"):
+                conn.execute(f"DELETE FROM {table}")
+
+    def snapshot(self, dest: str | Path) -> Path:
+        """把当前台账一致地备份到 dest（走 sqlite backup，WAL 里的已提交数据也会带上）。"""
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            dest.unlink()
+        src = self.connect()
+        try:
+            dst = sqlite3.connect(str(dest))
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        return dest
+
+    def restore(self, source: str | Path) -> None:
+        """用 snapshot() 的备份整体替换当前台账，用于 --replace 失败回滚。
+
+        走 sqlite backup 反向写回，不在文件系统层面覆盖数据库：Windows 上 WAL/SHM
+        可能仍被占用，直接删文件会失败，而 backup 是数据库层的原子覆盖。
+        """
+        source = Path(source)
+        dst = self.connect()
+        try:
+            src = sqlite3.connect(str(source))
+            try:
+                src.backup(dst)
+            finally:
+                src.close()
+        finally:
+            dst.close()
 
     def grant_duplicate_exists(self, grant: Grant) -> bool:
         with self.connect() as conn:
@@ -539,6 +596,10 @@ class Ledger:
                     "SELECT * FROM grants WHERE provider=? AND model=? ORDER BY IFNULL(expires_at,'9999') ASC",
                     (provider, model),
                 ).fetchall()
+                usage_rows = conn.execute(
+                    "SELECT * FROM usage_events WHERE provider=? AND model=? ORDER BY ts ASC, id ASC",
+                    (provider, model),
+                ).fetchall()
             units = [r["unit"] for r in unit_rows] or ["tokens"]
             source = self._source_of(self.stamps(provider, model))
             for unit in units:
@@ -548,8 +609,59 @@ class Ledger:
                 used = self.usage_total(provider, model, unit)
                 if not include_empty and allocated == 0 and used == 0:
                     continue
-                remaining = max(0.0, allocated - used)
                 unit_grants = [g for g in grant_rows if g["unit"] == unit]
+                # 时间窗核销：用量只扣事件发生时有效的批次（最早到期优先）；
+                # 过期后发生的用量不能冲抵已过期批次。
+                # granted_at 为 NULL 表示"没有下界"，所以先记账后补录额度也能扣到。
+                # 负向用量（reconcile 下调）按相反顺序回补事件发生时有效的批次，
+                # 保证 remaining 随 used 一起回升，而不是把额度还进已过期批次。
+                caps = [float(g["amount"]) for g in unit_grants]
+                balances = list(caps)
+                windows = [
+                    (parse_iso(g["granted_at"]), parse_iso(g["expires_at"]))
+                    for g in unit_grants
+                ]
+                for ev in usage_rows:
+                    if ev["unit"] != unit:
+                        continue
+                    ts = parse_iso(ev["ts"]) or now
+                    left = float(ev["amount"])
+                    if left > 0:
+                        for i, (granted, expires) in enumerate(windows):
+                            if left <= _EPS:
+                                break
+                            if granted and ts < granted:
+                                continue
+                            if expires and ts > expires:
+                                continue
+                            take = min(balances[i], left)
+                            balances[i] -= take
+                            left -= take
+                    elif left < 0:
+                        need = -left
+                        for i in range(len(windows) - 1, -1, -1):
+                            if need <= _EPS:
+                                break
+                            granted, expires = windows[i]
+                            if granted and ts < granted:
+                                continue
+                            if expires and ts > expires:
+                                continue
+                            room = caps[i] - balances[i]
+                            if room <= 0:
+                                continue
+                            back = min(room, need)
+                            balances[i] += back
+                            need -= back
+                active_allocated = sum(
+                    cap for cap, (_, expires) in zip(caps, windows)
+                    if expires is None or expires >= now
+                )
+                remaining = sum(
+                    bal for bal, (_, expires) in zip(balances, windows)
+                    if expires is None or expires >= now
+                )
+                remaining = max(0.0, remaining)
                 future = [parse_iso(g["expires_at"]) for g in unit_grants if g["expires_at"]]
                 future = [f for f in future if f and f >= now]
                 all_expired = bool(unit_grants) and all(
@@ -581,7 +693,7 @@ class Ledger:
                         allocated=allocated,
                         used=used,
                         remaining=remaining,
-                        used_ratio=(used / allocated) if allocated > 0 else 0.0,
+                        used_ratio=((active_allocated - remaining) / active_allocated) if active_allocated > 0 else 0.0,
                         expires_at=next_expiry.isoformat(timespec="seconds") if next_expiry else None,
                         days_left=days_left,
                         state=state,
@@ -589,6 +701,7 @@ class Ledger:
                         last_grant_note=note,
                         estimated_used=self.estimated_total(provider, model, unit),
                         source=source,
+                        active_allocated=active_allocated,
                     )
                 )
         return result
